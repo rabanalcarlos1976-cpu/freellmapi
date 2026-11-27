@@ -307,7 +307,10 @@
     "disableAll": "Wyłącz wszystkie",
     "enableAllHint": "Włącz wszystkie pokazane modele, potem zapisz",
     "disableAllHint": "Wyłącz wszystkie pokazane modele, potem zapisz",
-    "enabledOfShown": "{enabled} z {shown} pokazanych modeli jest w łańcuchu"
+    "enabledOfShown": "{enabled} z {shown} pokazanych modeli jest w łańcuchu",
+    "hideDisabled": "Hide disabled models",
+    "showAll": "Show all",
+    "sortByCombined": "Sort by multiple columns"
   },
   "strategies": {
     "explore": "Eksploruj niezmierzone modele",

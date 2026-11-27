@@ -307,7 +307,10 @@
     "disableAll": "Nonaktifkan semua",
     "enableAllHint": "Aktifkan semua model yang tampil, lalu simpan",
     "disableAllHint": "Nonaktifkan semua model yang tampil, lalu simpan",
-    "enabledOfShown": "{enabled} dari {shown} model yang tampil ada di rantai"
+    "enabledOfShown": "{enabled} dari {shown} model yang tampil ada di rantai",
+    "hideDisabled": "Hide disabled models",
+    "showAll": "Show all",
+    "sortByCombined": "Sort by multiple columns"
   },
   "strategies": {
     "explore": "Jelajahi model yang belum terukur",

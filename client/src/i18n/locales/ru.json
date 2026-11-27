@@ -307,7 +307,10 @@
     "disableAll": "Выключить все",
     "enableAllHint": "Включить все показанные модели, затем сохранить",
     "disableAllHint": "Выключить все показанные модели, затем сохранить",
-    "enabledOfShown": "В цепочке {enabled} из {shown} показанных моделей"
+    "enabledOfShown": "В цепочке {enabled} из {shown} показанных моделей",
+    "hideDisabled": "Hide disabled models",
+    "showAll": "Show all",
+    "sortByCombined": "Sort by multiple columns"
   },
   "strategies": {
     "explore": "Исследовать неизмеренные модели",

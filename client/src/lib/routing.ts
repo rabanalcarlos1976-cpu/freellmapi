@@ -525,6 +525,53 @@ export interface ModelGroupRow {
   members: Row[]
 }
 
+// One column of the table's sort order. The Models table keeps a LIST of these
+// so Shift+click can add a tie-breaker column instead of replacing the order:
+// [{score, desc}, {speed, asc}] means "highest score first, fastest to break
+// ties".
+export interface SortKey {
+  clave: string
+  direccion: 'asc' | 'desc'
+}
+
+// Columns the Models table offers. Kept here so the page, the header and the
+// persisted sort order all agree on what is sortable.
+export const SORTABLE_KEYS = ['reliability', 'speed', 'intelligence', 'score'] as const
+
+/**
+ * The value a group is sorted by for one column: the BEST member's value (the
+ * highest, since every sortable axis is "bigger is better" here). A group whose
+ * providers are still unmeasured has no value and always sorts last, whichever
+ * direction is active — an unknown score is not "very low".
+ */
+export function groupSortValue(members: readonly Row[], clave: string): number | undefined {
+  let best: number | undefined
+  for (const m of members) {
+    const v = (m as unknown as Record<string, unknown>)[clave]
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      if (best === undefined || v > best) best = v
+    }
+  }
+  return best
+}
+
+/** Comparator over group members for a list of sort keys. */
+export function compareGroupsBySortKeys(
+  a: readonly Row[],
+  b: readonly Row[],
+  keys: readonly SortKey[],
+): number {
+  for (const { clave, direccion } of keys) {
+    const va = groupSortValue(a, clave)
+    const vb = groupSortValue(b, clave)
+    if (va === undefined && vb === undefined) continue
+    if (va === undefined) return 1
+    if (vb === undefined) return -1
+    if (va !== vb) return direccion === 'asc' ? va - vb : vb - va
+  }
+  return 0
+}
+
 // Group merged rows by their server-assigned groupKey (or a per-row "solo" key
 // when ungrouped). Members are ordered like the flat chain — by manual priority
 // under the priority strategy, by live score otherwise — and groups inherit the
@@ -540,9 +587,16 @@ export function buildGroups(
   rows: Row[],
   isManual: boolean,
   rateUsage?: ReadonlyMap<number, RateLimitUsageRow>,
+  ocultarDesactivados?: boolean,
+  sortKeys?: readonly SortKey[],
 ): ModelGroupRow[] {
+  let filteredRows = rows
+  if (ocultarDesactivados) {
+    filteredRows = rows.filter(r => r.enabled)
+  }
+
   const map = new Map<string, Row[]>()
-  for (const r of rows) {
+  for (const r of filteredRows) {
     const key = r.groupKey ?? `solo:${r.modelDbId}`
     const arr = map.get(key)
     if (arr) arr.push(r)
@@ -553,12 +607,18 @@ export function buildGroups(
     label: members[0].groupLabel ?? members[0].displayName,
     members: [...members].sort((a, b) => (isManual ? a.priority - b.priority : (b.score ?? 0) - (a.score ?? 0))),
   }))
-  groups.sort((a, b) =>
-    isManual
-      ? Math.min(...a.members.map(m => m.priority)) - Math.min(...b.members.map(m => m.priority))
-      : Math.max(...b.members.map(m => m.score ?? 0)) - Math.max(...a.members.map(m => m.score ?? 0)),
-  )
-  if (rateUsage && !isManual) {
+
+  const activeKeys = (sortKeys ?? []).filter(k => k.clave)
+  if (activeKeys.length > 0) {
+    groups.sort((a, b) => compareGroupsBySortKeys(a.members, b.members, activeKeys))
+  } else {
+    groups.sort((a, b) =>
+      isManual
+        ? Math.min(...a.members.map(m => m.priority)) - Math.min(...b.members.map(m => m.priority))
+        : Math.max(...b.members.map(m => m.score ?? 0)) - Math.max(...a.members.map(m => m.score ?? 0)),
+    )
+  }
+  if (rateUsage && !isManual && activeKeys.length === 0) {
     const depleted = (m: Row) => isMemberDepleted(rateUsage.get(m.modelDbId))
     for (const g of groups) g.members.sort((a, b) => Number(depleted(a)) - Number(depleted(b)))
     groups.sort((a, b) => Number(isGroupDepleted(a.members, rateUsage)) - Number(isGroupDepleted(b.members, rateUsage)))

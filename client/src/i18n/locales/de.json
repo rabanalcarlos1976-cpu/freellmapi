@@ -307,7 +307,10 @@
     "disableAll": "Alle ausschalten",
     "enableAllHint": "Alle angezeigten Modelle einschalten, dann speichern",
     "disableAllHint": "Alle angezeigten Modelle ausschalten, dann speichern",
-    "enabledOfShown": "{enabled} von {shown} angezeigten Modellen sind in der Kette"
+    "enabledOfShown": "{enabled} von {shown} angezeigten Modellen sind in der Kette",
+    "hideDisabled": "Hide disabled models",
+    "showAll": "Show all",
+    "sortByCombined": "Sort by multiple columns"
   },
   "strategies": {
     "explore": "Unvermessene Modelle erkunden",

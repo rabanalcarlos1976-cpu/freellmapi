@@ -307,7 +307,10 @@
     "disableAll": "تعطيل الكل",
     "enableAllHint": "فعّل كل النماذج المعروضة ثم احفظ",
     "disableAllHint": "عطّل كل النماذج المعروضة ثم احفظ",
-    "enabledOfShown": "{enabled} من {shown} من النماذج المعروضة داخل السلسلة"
+    "enabledOfShown": "{enabled} من {shown} من النماذج المعروضة داخل السلسلة",
+    "hideDisabled": "Hide disabled models",
+    "showAll": "Show all",
+    "sortByCombined": "Sort by multiple columns"
   },
   "strategies": {
     "explore": "استكشاف النماذج غير المقيسة",

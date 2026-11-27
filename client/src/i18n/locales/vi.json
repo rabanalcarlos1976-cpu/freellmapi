@@ -307,7 +307,10 @@
     "disableAll": "Tắt tất cả",
     "enableAllHint": "Bật mọi mô hình đang hiển thị rồi lưu",
     "disableAllHint": "Tắt mọi mô hình đang hiển thị rồi lưu",
-    "enabledOfShown": "{enabled} trong {shown} mô hình đang hiển thị nằm trong chuỗi"
+    "enabledOfShown": "{enabled} trong {shown} mô hình đang hiển thị nằm trong chuỗi",
+    "hideDisabled": "Hide disabled models",
+    "showAll": "Show all",
+    "sortByCombined": "Sort by multiple columns"
   },
   "strategies": {
     "explore": "Khám phá các mô hình chưa được đo",

@@ -20,6 +20,7 @@ import {
   type ModelGroupRow,
   type RateLimitUsageRow,
   type Row,
+  type SortKey,
 } from '@/lib/routing'
 
 // The unified model/provider table pieces, extracted from FallbackPage so the
@@ -100,37 +101,100 @@ export function AxisRangeBar({ values, color }: { values: (number | undefined)[]
 
 // The shared table header for the unified model/provider table — used by the
 // Models page and the per-model detail page so their columns line up.
-export function ModelTableHead() {
-  const { t } = useI18n()
+type SortDir = 'asc' | 'desc'
+interface SortableColumnDef {
+  key: string
+  labelKey: string
+  color?: string
+  align?: 'left' | 'right'
+  tooltipKey?: string
+}
+
+const SORTABLE_COLUMNS: SortableColumnDef[] = [
+  { key: 'reliability', labelKey: 'strategies.weightReliability', color: '#22c55e' },
+  { key: 'speed', labelKey: 'strategies.weightSpeed', color: '#3b82f6' },
+  { key: 'intelligence', labelKey: 'strategies.weightIntelligence', color: '#a855f7' },
+]
+
+const SORTABLE_TRAIL: SortableColumnDef = { key: 'score', labelKey: 'strategies.scoreColumn', align: 'right', tooltipKey: 'strategies.scoreTooltip' }
+
+function SortIcon({ active, dir, order }: { active: boolean; dir?: SortDir; order?: number }) {
+  if (!active) return <span className="text-muted-foreground/40 text-[10px]" aria-hidden="true">↕</span>
   return (
-    <thead>
-      <tr className="text-left text-muted-foreground border-b">
-        <th className="py-2 pl-3 pr-1 w-6"></th>
-        <th className="py-2 pr-2 w-6 text-center font-medium">#</th>
-        <th className="py-2 pr-3 font-medium">{t('models.columnModel')}</th>
-        <th className="py-2 pr-3 font-medium">
-          <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: '#22c55e' }} />{t('strategies.weightReliability')}</span>
-        </th>
-        <th className="py-2 pr-3 font-medium">
-          <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: '#3b82f6' }} />{t('strategies.weightSpeed')}</span>
-        </th>
-        <th className="py-2 pr-3 font-medium">
-          <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: '#a855f7' }} />{t('strategies.weightIntelligence')}</span>
-        </th>
-        <th className="py-2 pr-3 font-medium">
-          <Tooltip text={t('strategies.guardrailsTooltip')}>
-            <span className="underline decoration-dotted underline-offset-2 cursor-help">{t('strategies.guardrails')}</span>
-          </Tooltip>
-        </th>
-        <th className="py-2 pr-3 font-medium text-right">
-          <Tooltip text={t('strategies.scoreTooltip')}>
-            <span className="underline decoration-dotted underline-offset-2 cursor-help">{t('strategies.scoreColumn')}</span>
-          </Tooltip>
-        </th>
-        <th className="py-2 pr-3 font-medium text-right">{t('models.columnOn')}</th>
-      </tr>
-    </thead>
+    <span className="inline-flex items-center gap-0.5 text-foreground text-[10px]" aria-hidden="true">
+      {dir === 'asc' ? '▲' : '▼'}
+      {/* With several columns active the little number says which one breaks
+          ties for which, so a combined sort is readable at a glance. */}
+      {order !== undefined && <span className="tabular-nums opacity-70">{order + 1}</span>}
+    </span>
   )
+}
+
+export function ModelTableHead({
+  sortKeys,
+  onSort,
+  enableSorting,
+}: {
+  sortKeys?: readonly SortKey[]
+  // The event is forwarded so callers can inspect modifier keys (Shift adds a
+  // tie-breaker column instead of replacing the order).
+  onSort?: (clave: string, event: React.MouseEvent) => void
+  enableSorting?: boolean
+}) {
+  const { t } = useI18n()
+
+  const renderSortableCell = (col: SortableColumnDef) => {
+    const index = enableSorting ? (sortKeys ?? []).findIndex(k => k.clave === col.key) : -1
+    const active = index >= 0
+    const dir = active ? sortKeys![index].direccion : undefined
+    const multi = (sortKeys ?? []).length > 1
+    const label = col.color
+      ? (
+          <span className="inline-flex items-center gap-1">
+            <span className="size-2 rounded-sm" style={{ background: col.color }} />
+            {t(col.labelKey)}
+          </span>
+        )
+      : t(col.labelKey)
+
+    if (!enableSorting || !onSort) {
+      return col.tooltipKey ? (
+        <Tooltip text={t(col.tooltipKey)}><span className="underline decoration-dotted underline-offset-2 cursor-help">{label}</span></Tooltip>
+      ) : label
+    }
+
+    return (
+      <button
+        type="button"
+        onClick={e => onSort(col.key, e)}
+        title={t('models.sortByCombined')}
+        aria-pressed={active}
+        className={`inline-flex items-center gap-1 text-xs font-medium hover:text-foreground transition-colors ${active ? 'text-foreground' : 'text-muted-foreground'}`}
+      >
+        {col.color ? (
+          <span className="inline-flex items-center gap-1"><span className="size-2 rounded-sm" style={{ background: col.color }} />{t(col.labelKey)}</span>
+        ) : t(col.labelKey)}
+        <SortIcon active={active} dir={dir} order={multi ? index : undefined} />
+      </button>
+    )
+  }
+
+  return (
+  <thead>
+    <tr className="text-left text-muted-foreground border-b">
+      <th className="py-2 pl-3 pr-1 w-6"></th>
+      <th className="py-2 pr-2 w-6 text-center font-medium">#</th>
+      <th className="py-2 pr-3 font-medium">{t('models.columnModel')}</th>
+      {SORTABLE_COLUMNS.map(col => (
+        <th key={`sort-${col.key}`} className={`py-2 pr-3 ${col.align === 'right' ? 'text-right' : ''}`}>
+          {renderSortableCell(col)}
+        </th>
+      ))}
+      {renderSortableCell(SORTABLE_TRAIL as SortableColumnDef)}
+      <th className="py-2 pr-3 font-medium text-right">{t('models.columnOn')}</th>
+    </tr>
+  </thead>
+)
 }
 
 // ── One row of the unified table ────────────────────────────────────────────

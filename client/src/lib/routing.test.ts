@@ -401,6 +401,63 @@ describe('depleted rows (#1015)', () => {
     const groups = buildGroups(rows, false)
     expect(groups.map(g => g.members[0].modelDbId)).toEqual([2, 1])
   })
+
+  it('buildGroups sorts by the requested column, in both directions', () => {
+    const rows = [
+      chainRow(1, { score: 0.5, speed: 0.2 }),
+      chainRow(2, { score: 0.9, speed: 0.8 }),
+      chainRow(3, { score: 0.7, speed: 0.5 }),
+    ]
+    expect(buildGroups(rows, false, undefined, false, [{ clave: 'speed', direccion: 'desc' }])
+      .map(g => g.members[0].modelDbId)).toEqual([2, 3, 1])
+    expect(buildGroups(rows, false, undefined, false, [{ clave: 'speed', direccion: 'asc' }])
+      .map(g => g.members[0].modelDbId)).toEqual([1, 3, 2])
+  })
+
+  it('buildGroups breaks ties with the second sort key (combined sort)', () => {
+    const rows = [
+      chainRow(1, { reliability: 0.9, speed: 0.3 }),
+      chainRow(2, { reliability: 0.9, speed: 0.9 }),
+      chainRow(3, { reliability: 0.5, speed: 0.99 }),
+    ]
+    const keys = [
+      { clave: 'reliability', direccion: 'desc' as const },
+      { clave: 'speed', direccion: 'desc' as const },
+    ]
+    expect(buildGroups(rows, false, undefined, false, keys).map(g => g.members[0].modelDbId))
+      .toEqual([2, 1, 3])
+  })
+
+  it('buildGroups always leaves unmeasured groups last, whatever the direction', () => {
+    const rows = [
+      chainRow(1, { score: 0.1 }),
+      // No score at all: never measured, so it is not "the lowest".
+      chainRow(2, {}),
+    ]
+    for (const direccion of ['asc', 'desc'] as const) {
+      expect(buildGroups(rows, false, undefined, false, [{ clave: 'score', direccion }])
+        .map(g => g.members[0].modelDbId)).toEqual([1, 2])
+    }
+  })
+
+  it('buildGroups sorts a group by its best member', () => {
+    const rows = [
+      chainRow(1, { groupKey: 'g1', displayName: 'Shared', score: 0.4 }),
+      chainRow(2, { groupKey: 'g1', displayName: 'Shared', score: 0.95 }),
+      chainRow(3, { score: 0.8 }),
+    ]
+    const groups = buildGroups(rows, false, undefined, false, [{ clave: 'score', direccion: 'desc' }])
+    expect(groups.map(g => g.key)).toEqual(['g1', 'solo:3'])
+  })
+
+  it('buildGroups hides disabled models when asked', () => {
+    const rows = [
+      chainRow(1, { enabled: true }),
+      chainRow(2, { enabled: false }),
+    ]
+    expect(buildGroups(rows, false, undefined, true).map(g => g.members[0].modelDbId)).toEqual([1])
+    expect(buildGroups(rows, false, undefined, false).map(g => g.members[0].modelDbId)).toEqual([1, 2])
+  })
 })
 
 describe('clampRankToIndex (#1317)', () => {

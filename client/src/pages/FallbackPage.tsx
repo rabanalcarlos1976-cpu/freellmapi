@@ -26,6 +26,7 @@ import {
   isGroupDepleted,
   groupMatchesQuery,
   groupMaxContext,
+  SORTABLE_KEYS,
   type FallbackEntry,
   type ModelGroupRow,
   type RateLimitUsageData,
@@ -34,6 +35,7 @@ import {
   type RoutingWeights,
   type KeySelectionStrategy,
   type Row,
+  type SortKey,
   type TokenUsageData,
 } from '@/lib/routing'
 import { Button } from '@/components/ui/button'
@@ -86,6 +88,8 @@ const RENDER_CHUNK = 50
 // manager and the penalty inspector below remember theirs; a fresh install
 // (no stored value) starts collapsed.
 const OPTIONS_COLLAPSED_KEY = 'freellmapi.routingMoreOptions.collapsed'
+const SORT_CONFIG_KEY = 'freellmapi.models.sortConfig'
+const HIDE_DISABLED_KEY = 'freellmapi.models.hideDisabled'
 
 function readOptionsCollapsed(): boolean {
   try {
@@ -96,6 +100,44 @@ function readOptionsCollapsed(): boolean {
   }
 }
 
+function readSortKeys(): SortKey[] {
+  try {
+    const stored = localStorage.getItem(SORT_CONFIG_KEY)
+    if (!stored) return []
+    const parsed: unknown = JSON.parse(stored)
+    // Older builds persisted a single `{ clave, direccion }`; accept it so an
+    // upgrade does not silently drop the user's sort.
+    const raw = Array.isArray(parsed) ? parsed : parsed && typeof parsed === 'object' ? [parsed] : []
+    const keys: SortKey[] = []
+    for (const entry of raw) {
+      if (!entry || typeof entry !== 'object') continue
+      const { clave, direccion } = entry as { clave?: unknown; direccion?: unknown }
+      if (typeof clave !== 'string' || !(SORTABLE_KEYS as readonly string[]).includes(clave)) continue
+      if (keys.some(k => k.clave === clave)) continue
+      keys.push({ clave, direccion: direccion === 'asc' ? 'asc' : 'desc' })
+    }
+    return keys
+  } catch {
+    return []
+  }
+}
+
+function writeSortKeys(keys: SortKey[]) {
+  try { localStorage.setItem(SORT_CONFIG_KEY, JSON.stringify(keys)) } catch { /* ignore */ }
+}
+
+function readHideDisabled(): boolean {
+  try {
+    const stored = localStorage.getItem(HIDE_DISABLED_KEY)
+    return stored === '1'
+  } catch {
+    return false
+  }
+}
+
+// The "hide disabled" toggle and the sort handler need live access to the
+// component's state and its setters, so they are defined inside FallbackPage
+// below (they cannot live at module scope).
 
 export default function FallbackPage() {
   const { t } = useI18n()
@@ -106,6 +148,8 @@ export default function FallbackPage() {
   // rows be saved into another (#1021).
   const [staged, setStaged] = useState<{ profileId: number | null; entries: FallbackEntry[] } | null>(null)
   const [optionsCollapsed, setOptionsCollapsed] = useState(readOptionsCollapsed)
+  const [sortKeys, setSortKeys] = useState<SortKey[]>(readSortKeys)
+  const [ocultarDesactivados, setOcultarDesactivados] = useState(readHideDisabled())
 
   // Catalog search + filter state (#343).
   const [search, setSearch] = useState('')
@@ -275,11 +319,49 @@ export default function FallbackPage() {
     })
   }
 
+  // Toggle the "hide disabled models" filter and persist it to localStorage.
+  function handleToggleHideDisabled() {
+    setOcultarDesactivados(prev => {
+      const next = !prev
+      try { localStorage.setItem(HIDE_DISABLED_KEY, next ? '1' : '0') } catch { /* ignore */ }
+      return next
+    })
+  }
+
+  // Click-to-sort on a column header.
+  //  · Plain click: sorts by that column alone (asc → desc → off).
+  //  · Shift+click: adds the column as a tie-breaker without dropping the ones
+  //    already active (Shift+click on an active column flips its direction).
+  function handleSortChange(colKey: string, event: React.MouseEvent) {
+    const current = sortKeys.find(k => k.clave === colKey)
+    let next: SortKey[]
+
+    if (event.shiftKey) {
+      if (!current) {
+        next = [...sortKeys, { clave: colKey, direccion: 'asc' }]
+      } else if (current.direccion === 'asc') {
+        next = sortKeys.map(k => (k.clave === colKey ? { ...k, direccion: 'desc' as const } : k))
+      } else {
+        // Already descending: Shift+click removes it from the combined order.
+        next = sortKeys.filter(k => k.clave !== colKey)
+      }
+    } else if (!current) {
+      next = [{ clave: colKey, direccion: 'asc' }]
+    } else if (current.direccion === 'asc') {
+      next = [{ clave: colKey, direccion: 'desc' }]
+    } else {
+      next = []
+    }
+
+    setSortKeys(next)
+    writeSortKeys(next)
+  }
+
   const hasChanges = localEntries !== null
 
   // ── Model unification: a model served by several providers is always shown as
   // one logical row that links to its own page (the on/off toggle was removed). ─
-  const orderedGroups = useMemo(() => buildGroups(rows, isManual, rateUsageByModel), [rows, isManual, rateUsageByModel])
+  const orderedGroups = useMemo(() => buildGroups(rows, isManual, rateUsageByModel, ocultarDesactivados, sortKeys), [rows, isManual, rateUsageByModel, ocultarDesactivados, sortKeys])
 
   // Catalog search + filters (#343). Filtering operates on whole logical-model
   // groups; rank stays the model's position in the full chain so the numbers
@@ -295,7 +377,7 @@ export default function FallbackPage() {
     if (query && !groupMatchesQuery(g, query)) return false
     return true
   }), [orderedGroups, filterVision, filterTools, minContext, query])
-  const draggable = isManual && !filtersActive
+  const draggable = isManual && !filtersActive && sortKeys.length === 0
 
   // Progressive rendering: grow the row budget whenever the sentinel below the
   // table scrolls near the viewport (drag autoscroll extends it too).
@@ -595,7 +677,7 @@ export default function FallbackPage() {
         {/* Unified routing / fallback table */}
         {isLoading ? (
           <TableSkeleton rows={8} />
-        ) : orderedGroups.length === 0 ? (
+        ) : rows.length === 0 ? (
           <EmptyState
             icon={Boxes}
             title={t('models.noModelsTitle')}
@@ -644,6 +726,13 @@ export default function FallbackPage() {
                 >
                   {t('models.tools')}
                 </button>
+                <button
+                  onClick={handleToggleHideDisabled}
+                  aria-pressed={ocultarDesactivados}
+                  className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${ocultarDesactivados ? 'bg-foreground text-background border-foreground font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}`}
+                >
+                  {ocultarDesactivados ? t('models.showAll') : t('models.hideDisabled')}
+                </button>
                 <div className="inline-flex items-center gap-1 rounded-xl border p-1" role="group" aria-label={t('models.ctxTitle')}>
                   {CTX_BUCKETS.map(b => (
                     <button
@@ -678,8 +767,13 @@ export default function FallbackPage() {
               </div>
             </div>
 
-            <p className="text-xs text-muted-foreground">
-              {t('models.enabledOfShown', { enabled: visibleEnabledCount, shown: visibleGroups.length })}
+            <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span>{t('models.enabledOfShown', { enabled: visibleEnabledCount, shown: visibleGroups.length })}</span>
+              {/* The hide-disabled toggle can empty the table on its own, so the
+                  way back sits right next to the count it explains. */}
+              {ocultarDesactivados && (
+                <button onClick={handleToggleHideDisabled} className="underline hover:text-foreground">{t('models.showAll')}</button>
+              )}
             </p>
 
             {filtersActive && (
@@ -695,14 +789,19 @@ export default function FallbackPage() {
               <EmptyState
                 title={t('models.noMatches')}
                 action={
-                  <Button variant="outline" size="sm" onClick={clearFilters}>{t('models.clearFilters')}</Button>
+                  <>
+                    {ocultarDesactivados && (
+                      <Button variant="outline" size="sm" onClick={handleToggleHideDisabled}>{t('models.showAll')}</Button>
+                    )}
+                    <Button variant="outline" size="sm" onClick={clearFilters}>{t('models.clearFilters')}</Button>
+                  </>
                 }
               />
             ) : draggable ? (
               <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleGroupedDragEnd}>
                 <div className="rounded-2xl border overflow-x-auto">
                   <table className="w-full text-sm">
-                    <ModelTableHead />
+                    <ModelTableHead sortKeys={sortKeys} onSort={handleSortChange} enableSorting={true} />
                     <SortableContext items={renderedGroups.map(g => `grp:${g.key}`)} strategy={verticalListSortingStrategy}>
                       <tbody>
                         {renderedGroups.map(g => (
@@ -716,7 +815,7 @@ export default function FallbackPage() {
             ) : (
               <div className="rounded-2xl border overflow-x-auto">
                 <table className="w-full text-sm">
-                  <ModelTableHead />
+                  <ModelTableHead sortKeys={sortKeys} onSort={handleSortChange} enableSorting={true} />
                   <tbody>
                     {renderedGroups.map(g => (
                       <tr

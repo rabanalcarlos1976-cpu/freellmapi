@@ -307,7 +307,10 @@
     "disableAll": "Tümünü kapat",
     "enableAllHint": "Gösterilen tüm modelleri açın, sonra kaydedin",
     "disableAllHint": "Gösterilen tüm modelleri kapatın, sonra kaydedin",
-    "enabledOfShown": "Gösterilen {shown} modelden {enabled} tanesi zincirde"
+    "enabledOfShown": "Gösterilen {shown} modelden {enabled} tanesi zincirde",
+    "hideDisabled": "Hide disabled models",
+    "showAll": "Show all",
+    "sortByCombined": "Sort by multiple columns"
   },
   "strategies": {
     "explore": "Ölçülmemiş modelleri keşfet",

@@ -345,3 +345,152 @@ describe('FallbackPage per-model "On" switch persistence (#2024)', () => {
     expect(getSwitches().map(s => s.getAttribute('aria-checked'))).toEqual(['true', 'true', 'true'])
   })
 })
+
+// ── Column sorting + "hide disabled" (Models table) ─────────────────────────
+function scoreRow(modelDbId: number, over: Partial<{ reliability: number; speed: number; intelligence: number; score: number }> = {}) {
+  return {
+    modelDbId,
+    reliability: 0.5,
+    speed: 0.5,
+    intelligence: 0.5,
+    headroom: 1,
+    rateLimit: 1,
+    score: 0.5,
+    totalRequests: 10,
+    ...over,
+  }
+}
+
+function tableRows(): HTMLElement[] {
+  return Array.from(container.querySelectorAll('tbody tr')) as HTMLElement[]
+}
+
+function rowIndexContaining(text: string): number {
+  return tableRows().findIndex(tr => (tr.textContent ?? '').includes(text))
+}
+
+function headerButton(label: string): HTMLButtonElement {
+  const button = Array.from(container.querySelectorAll('thead button'))
+    .find(b => (b.textContent ?? '').startsWith(label))
+  if (!button) throw new Error(`header button not found: ${label}`)
+  return button as HTMLButtonElement
+}
+
+function sortKeyStorage(): Array<{ clave: string; direccion: string }> {
+  return JSON.parse(localStorage.getItem('freellmapi.models.sortConfig') ?? '[]')
+}
+
+describe('FallbackPage model table sorting + hide-disabled', () => {
+  const entries = () => [
+    makeEntry({ modelDbId: 101, modelId: 'alpha', displayName: 'Alpha', priority: 1, enabled: true }),
+    makeEntry({ modelDbId: 102, modelId: 'beta', displayName: 'Beta', priority: 2, enabled: true }),
+    makeEntry({ modelDbId: 103, modelId: 'gamma', displayName: 'Gamma', priority: 3, enabled: false }),
+  ]
+
+  beforeEach(() => {
+    localStorage.clear()
+    apiFetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/profiles/active') return { activeProfileId: 7 }
+      if (url.startsWith('/api/fallback?profile=')) return entries()
+      if (url === '/api/fallback/routing') {
+        return {
+          strategy: 'balanced',
+          scores: [
+            scoreRow(101, { speed: 0.2, reliability: 0.9, score: 0.6 }),
+            scoreRow(102, { speed: 0.9, reliability: 0.9, score: 0.7 }),
+            scoreRow(103, { speed: 0.5, reliability: 0.4, score: 0.3 }),
+          ],
+        }
+      }
+      if (url === '/api/fallback/token-usage') return { totalBudget: 0, totalUsed: 0, models: [] }
+      if (url === '/api/fallback/rate-limit-usage') return { rows: [] }
+      return {}
+    })
+  })
+
+  it('cycles a column asc → desc → off and remembers the choice', async () => {
+    await mountPage()
+    // Score order by default: Beta (0.7) above Alpha (0.6) above Gamma (0.3).
+    expect(rowIndexContaining('Beta')).toBeLessThan(rowIndexContaining('Alpha'))
+
+    act(() => { headerButton('Speed').click() })
+    await flush()
+    // Ascending speed: Alpha (0.2) first.
+    expect(rowIndexContaining('Alpha')).toBeLessThan(rowIndexContaining('Beta'))
+    expect(sortKeyStorage()).toEqual([{ clave: 'speed', direccion: 'asc' }])
+
+    act(() => { headerButton('Speed').click() })
+    await flush()
+    expect(rowIndexContaining('Beta')).toBeLessThan(rowIndexContaining('Alpha'))
+    expect(sortKeyStorage()).toEqual([{ clave: 'speed', direccion: 'desc' }])
+
+    act(() => { headerButton('Speed').click() })
+    await flush()
+    expect(sortKeyStorage()).toEqual([])
+    // Back to the strategy order.
+    expect(rowIndexContaining('Beta')).toBeLessThan(rowIndexContaining('Alpha'))
+
+    // Survives a reload.
+    act(() => { headerButton('Speed').click() })
+    await flush()
+    act(() => root.unmount())
+    root = createRoot(container)
+    await mountPage()
+    expect(rowIndexContaining('Alpha')).toBeLessThan(rowIndexContaining('Beta'))
+    expect(sortKeyStorage()).toEqual([{ clave: 'speed', direccion: 'asc' }])
+  })
+
+  it('Shift+click adds a tie-breaker column instead of replacing the order', async () => {
+    await mountPage()
+
+    act(() => { headerButton('Speed').click() })
+    await flush()
+    // Reliability is equal for Alpha and Beta, so it must not reorder them yet.
+    act(() => {
+      headerButton('Reliability').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+    })
+    await flush()
+
+    expect(sortKeyStorage().map(k => k.clave)).toEqual(['speed', 'reliability'])
+    // Speed still leads: Alpha is slowest.
+    expect(rowIndexContaining('Alpha')).toBeLessThan(rowIndexContaining('Beta'))
+
+    // Shift+click on the active column flips its direction.
+    act(() => {
+      headerButton('Speed').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }))
+    })
+    await flush()
+    expect(sortKeyStorage()).toEqual([
+      { clave: 'speed', direccion: 'desc' },
+      { clave: 'reliability', direccion: 'asc' },
+    ])
+    expect(rowIndexContaining('Beta')).toBeLessThan(rowIndexContaining('Alpha'))
+  })
+
+  it('hides disabled models and remembers it, with a way back', async () => {
+    await mountPage()
+    expect(tableRows()).toHaveLength(3)
+
+    const hide = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Hide disabled models')!
+    act(() => { hide.click() })
+    await flush()
+
+    expect(tableRows()).toHaveLength(2)
+    expect(rowIndexContaining('Gamma')).toBe(-1)
+    expect(localStorage.getItem('freellmapi.models.hideDisabled')).toBe('1')
+
+    // Reload keeps the filter on.
+    act(() => root.unmount())
+    root = createRoot(container)
+    await mountPage()
+    expect(tableRows()).toHaveLength(2)
+    expect(container.textContent).toContain('Show all')
+
+    // The toggle itself turns it back off.
+    const showAll = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'Show all')!
+    act(() => { showAll.click() })
+    await flush()
+    expect(tableRows()).toHaveLength(3)
+    expect(localStorage.getItem('freellmapi.models.hideDisabled')).toBe('0')
+  })
+})

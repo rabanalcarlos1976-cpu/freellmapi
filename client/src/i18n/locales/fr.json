@@ -307,7 +307,10 @@
     "disableAll": "Tout désactiver",
     "enableAllHint": "Activer tous les modèles affichés, puis enregistrer",
     "disableAllHint": "Désactiver tous les modèles affichés, puis enregistrer",
-    "enabledOfShown": "{enabled} des {shown} modèles affichés sont dans la chaîne"
+    "enabledOfShown": "{enabled} des {shown} modèles affichés sont dans la chaîne",
+    "hideDisabled": "Hide disabled models",
+    "showAll": "Show all",
+    "sortByCombined": "Sort by multiple columns"
   },
   "strategies": {
     "explore": "Explorer les modèles non mesurés",

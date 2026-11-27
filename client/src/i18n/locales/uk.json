@@ -307,7 +307,10 @@
     "disableAll": "Вимкнути всі",
     "enableAllHint": "Увімкніть усі показані моделі, потім збережіть",
     "disableAllHint": "Вимкніть усі показані моделі, потім збережіть",
-    "enabledOfShown": "У ланцюжку {enabled} із {shown} показаних моделей"
+    "enabledOfShown": "У ланцюжку {enabled} із {shown} показаних моделей",
+    "hideDisabled": "Hide disabled models",
+    "showAll": "Show all",
+    "sortByCombined": "Sort by multiple columns"
   },
   "strategies": {
     "explore": "Досліджувати невиміряні моделі",
