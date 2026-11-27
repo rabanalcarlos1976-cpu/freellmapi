@@ -693,6 +693,8 @@
     "editModelsSync": "Comprobar actualizaciones del catálogo",
     "editModelsSyncing": "Comprobando…",
     "editModelsSynced": "Catálogo de modelos comprobado",
+    "removeCatalogModel": "Eliminar de este proveedor y todas sus claves",
+    "modelRemoved": "Modelo eliminado del proveedor",
     "outlookUnavailable": "Unavailable",
     "outlookNoForecasts": "Forecast unavailable. More recent traffic or reliable quota readings are needed.",
     "outlookCoverage": "Forecasts available for {count} of {total} pools.",

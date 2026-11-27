@@ -361,13 +361,16 @@ export default function FallbackPage() {
 
   // ── Model unification: a model served by several providers is always shown as
   // one logical row that links to its own page (the on/off toggle was removed). ─
+  // Keep the canonical manual ladder independent from the current table view.
+  // Column sorting and filters affect what is shown, while drag edits this
+  // underlying order and then returns the table to manual order.
+  const manualGroups = useMemo(() => buildGroups(rows, true, undefined, false, []), [rows])
   const orderedGroups = useMemo(() => buildGroups(rows, isManual, rateUsageByModel, ocultarDesactivados, sortKeys), [rows, isManual, rateUsageByModel, ocultarDesactivados, sortKeys])
 
   // Catalog search + filters (#343). Filtering operates on whole logical-model
-  // groups; rank stays the model's position in the full chain so the numbers
-  // don't renumber as you filter. Drag-to-reorder is only offered over the full,
-  // unfiltered manual chain (reordering a filtered subset would be ambiguous).
-  const rankByKey = useMemo(() => new Map(orderedGroups.map((g, i) => [g.key, i + 1])), [orderedGroups])
+  // groups; rank stays the model's position in the full manual chain so the
+  // numbers don't renumber as the visible subset changes.
+  const rankByKey = useMemo(() => new Map((isManual ? manualGroups : orderedGroups).map((g, i) => [g.key, i + 1])), [isManual, manualGroups, orderedGroups])
   const query = search.trim().toLowerCase()
   const filtersActive = query !== '' || filterVision || filterTools || minContext > 0
   const visibleGroups = useMemo(() => orderedGroups.filter(g => {
@@ -377,7 +380,7 @@ export default function FallbackPage() {
     if (query && !groupMatchesQuery(g, query)) return false
     return true
   }), [orderedGroups, filterVision, filterTools, minContext, query])
-  const draggable = isManual && !filtersActive && sortKeys.length === 0
+  const draggable = isManual
 
   // Progressive rendering: grow the row budget whenever the sentinel below the
   // table scrolls near the viewport (drag autoscroll extends it too).
@@ -452,11 +455,15 @@ export default function FallbackPage() {
   // clamped to the chain, so 1 means "front of the queue" and an over-the-end
   // number means "last" without needing a validation error.
   function handleMoveGroupRank(key: string, toRank: number) {
-    const oldI = orderedGroups.findIndex(g => g.key === key)
+    const oldI = manualGroups.findIndex(g => g.key === key)
     if (oldI < 0) return
-    const newI = clampRankToIndex(toRank, orderedGroups.length)
+    const newI = clampRankToIndex(toRank, manualGroups.length)
     if (newI === oldI) return
-    persistGroupOrder(arrayMove(orderedGroups, oldI, newI))
+    persistGroupOrder(arrayMove(manualGroups, oldI, newI))
+    if (sortKeys.length) {
+      setSortKeys([])
+      writeSortKeys([])
+    }
   }
 
   // Reorder models (the failover priority order). Providers within a model are
@@ -464,10 +471,21 @@ export default function FallbackPage() {
   function handleGroupedDragEnd(event: DragEndEvent) {
     const { active, over } = event
     if (!over || active.id === over.id) return
-    const oldI = orderedGroups.findIndex(g => `grp:${g.key}` === String(active.id))
-    const newI = orderedGroups.findIndex(g => `grp:${g.key}` === String(over.id))
+    const oldI = renderedGroups.findIndex(g => `grp:${g.key}` === String(active.id))
+    const newI = renderedGroups.findIndex(g => `grp:${g.key}` === String(over.id))
     if (oldI < 0 || newI < 0) return
-    persistGroupOrder(arrayMove(orderedGroups, oldI, newI))
+    // Reorder the rendered rows in the slots they occupy in the full manual
+    // ladder. This keeps hidden/filtered rows in place and makes the change
+    // visible immediately even if the table had a column sort active.
+    const movedVisible = arrayMove(renderedGroups, oldI, newI)
+    const visibleKeys = new Set(renderedGroups.map(g => g.key))
+    let visibleIndex = 0
+    const nextManualGroups = manualGroups.map(g => visibleKeys.has(g.key) ? movedVisible[visibleIndex++] : g)
+    persistGroupOrder(nextManualGroups)
+    if (sortKeys.length) {
+      setSortKeys([])
+      writeSortKeys([])
+    }
   }
 
   return (
@@ -823,7 +841,15 @@ export default function FallbackPage() {
                         onClick={() => navigate(`/models/chat/${encodeURIComponent(g.members[0].canonicalId ?? g.members[0].modelId)}`)}
                         className={`group/row border-b last:border-0 cursor-pointer transition-colors hover:[&>td]:bg-muted/50 [&>td:first-child]:rounded-l-lg [&>td:last-child]:rounded-r-lg ${g.members.some(m => m.enabled) ? (isGroupDepleted(g.members, rateUsageByModel) ? 'opacity-60' : '') : 'opacity-50'}`}
                       >
-                        <GroupHeaderCells group={g} rank={rankByKey.get(g.key) ?? 0} onToggleGroup={handleGroupToggle} allRows={rows} rateUsage={rateUsageByModel} />
+                        <GroupHeaderCells
+                          group={g}
+                          rank={rankByKey.get(g.key) ?? 0}
+                          editableRank={isManual}
+                          onMoveRank={isManual ? r => handleMoveGroupRank(g.key, r) : undefined}
+                          onToggleGroup={handleGroupToggle}
+                          allRows={rows}
+                          rateUsage={rateUsageByModel}
+                        />
                       </tr>
                     ))}
                   </tbody>

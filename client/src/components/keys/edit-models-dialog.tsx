@@ -8,7 +8,10 @@ import { toast } from '@/lib/toast'
 import { formatContext, type FallbackEntry } from '@/lib/routing'
 import { scopeCandidates } from '@/lib/model-scope-selection'
 import { X } from 'lucide-react'
+import { ConfirmButton } from '@/components/confirm-button'
 import type { ApiKey } from '../../../../shared/types'
+
+type CatalogModel = Pick<FallbackEntry, 'platform' | 'modelId' | 'displayName' | 'sizeLabel' | 'contextWindow'> & { id: number }
 
 /** Re-open the post-add model picker for an existing key. The catalog is the
  *  source for fixed providers; custom endpoints use their registered models. */
@@ -22,7 +25,7 @@ export function EditModelsDialog({
   const { t } = useI18n()
   const queryClient = useQueryClient()
 
-  const { data: catalog = [] } = useQuery<Pick<FallbackEntry, 'platform' | 'modelId' | 'displayName' | 'sizeLabel' | 'contextWindow'>[]>({
+  const { data: catalog = [] } = useQuery<CatalogModel[]>({
     queryKey: ['models'],
     queryFn: () => apiFetch('/api/models'),
     enabled: apiKey.platform !== 'custom',
@@ -32,14 +35,21 @@ export function EditModelsDialog({
     ? (apiKey.models ?? [])
       .filter(model => model.kind === 'chat')
       .map(model => ({
+        modelDbId: model.id,
         modelId: model.modelId,
         displayName: model.displayName || model.modelId,
         sizeLabel: null,
         contextWindow: null,
       }))
-    : scopeCandidates(catalog, apiKey.platform)
+    : scopeCandidates(catalog, apiKey.platform).map(model => ({
+      ...model,
+      modelDbId: catalog.find(row => row.platform === apiKey.platform && row.modelId === model.modelId)?.id,
+    }))
 
-  const allIds = candidates.map(model => model.modelId)
+  const [deletedModelIds, setDeletedModelIds] = useState<Set<string>>(() => new Set())
+  const visibleCandidates = candidates.filter(model => !deletedModelIds.has(model.modelId))
+
+  const allIds = visibleCandidates.map(model => model.modelId)
   // Keep "all" as a mode rather than snapshotting every current id: the
   // catalog query resolves after mount, and a stored full list would go stale.
   const [allMode, setAllMode] = useState(apiKey.modelScope === null)
@@ -52,6 +62,28 @@ export function EditModelsDialog({
       queryClient.invalidateQueries({ queryKey: ['fallback'] })
       queryClient.invalidateQueries({ queryKey: ['models'] })
       toast.success(t('keys.editModelsSynced'))
+    },
+    onError: error => toast.error((error as Error).message),
+  })
+
+  const deleteModel = useMutation({
+    meta: { silenceToast: true },
+    mutationFn: (modelDbId: number) => apiFetch(`/api/models/${modelDbId}`, { method: 'DELETE' }),
+    onSuccess: (_data, modelDbId) => {
+      const model = candidates.find(candidate => candidate.modelDbId === modelDbId)
+      if (model) {
+        setDeletedModelIds(prev => new Set(prev).add(model.modelId))
+        setSelected(prev => {
+          if (!prev.has(model.modelId)) return prev
+          const next = new Set(prev)
+          next.delete(model.modelId)
+          return next
+        })
+      }
+      for (const key of ['models', 'fallback', 'keys', 'health', 'embeddings', 'media']) {
+        queryClient.invalidateQueries({ queryKey: [key] })
+      }
+      toast.success(t('keys.modelRemoved'))
     },
     onError: error => toast.error((error as Error).message),
   })
@@ -136,7 +168,7 @@ export function EditModelsDialog({
           <p className="mt-4 text-xs text-muted-foreground">{t('common.loading')}</p>
         )}
 
-        {candidates.length > 0 && (
+        {visibleCandidates.length > 0 && (
           <>
             <label className="mt-4 flex items-center gap-2 text-xs font-medium">
               <input
@@ -152,31 +184,42 @@ export function EditModelsDialog({
             </label>
 
             <div className="mt-2 max-h-[45vh] overflow-y-auto rounded-2xl border divide-y">
-              {candidates.map(model => (
-                <label
-                  key={model.modelId}
-                  className="flex cursor-pointer items-center gap-2 px-3 py-2 text-xs hover:bg-muted/30"
-                >
-                  <input
-                    type="checkbox"
-                    checked={isSelected(model.modelId)}
-                    onChange={() => toggle(model.modelId)}
-                    className="size-4 accent-primary"
-                  />
-                  <span className="min-w-0 flex-1 truncate" title={model.modelId}>
-                    {model.displayName}
-                  </span>
-                  {model.sizeLabel && (
-                    <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                      {model.sizeLabel}
+              {visibleCandidates.map(model => (
+                <div key={model.modelId} className="flex items-center gap-2 px-3 py-2 text-xs hover:bg-muted/30">
+                  <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={isSelected(model.modelId)}
+                      onChange={() => toggle(model.modelId)}
+                      className="size-4 accent-primary"
+                    />
+                    <span className="min-w-0 flex-1 truncate" title={model.modelId}>
+                      {model.displayName}
                     </span>
+                    {model.sizeLabel && (
+                      <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                        {model.sizeLabel}
+                      </span>
+                    )}
+                    {model.contextWindow !== null && model.contextWindow > 0 && (
+                      <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">
+                        {t('models.ctxBadge', { size: formatContext(model.contextWindow) })}
+                      </span>
+                    )}
+                  </label>
+                  {apiKey.platform !== 'custom' && model.modelDbId !== undefined && (
+                    <ConfirmButton
+                      size="icon-xs"
+                      className="text-muted-foreground hover:text-destructive"
+                      disabled={deleteModel.isPending}
+                      onConfirm={() => deleteModel.mutate(model.modelDbId!)}
+                      title={t('keys.removeCatalogModel')}
+                      aria-label={t('keys.removeCatalogModel')}
+                    >
+                      <X className="size-3.5" />
+                    </ConfirmButton>
                   )}
-                  {model.contextWindow !== null && model.contextWindow > 0 && (
-                    <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">
-                      {t('models.ctxBadge', { size: formatContext(model.contextWindow) })}
-                    </span>
-                  )}
-                </label>
+                </div>
               ))}
             </div>
           </>

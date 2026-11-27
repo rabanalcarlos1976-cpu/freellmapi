@@ -592,6 +592,8 @@
     "editModelsSync": "Check catalog updates",
     "editModelsSyncing": "Checking…",
     "editModelsSynced": "Model catalog checked",
+    "removeCatalogModel": "Remove from this provider and all its keys",
+    "modelRemoved": "Model removed from provider",
     "editLabel": "Edit label",
     "saveLabel": "Save label",
     "unifiedKeyDescBefore": "Use this as your OpenAI ",

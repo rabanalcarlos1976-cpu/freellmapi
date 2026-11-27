@@ -190,7 +190,14 @@ export function ModelTableHead({
           {renderSortableCell(col)}
         </th>
       ))}
-      {renderSortableCell(SORTABLE_TRAIL as SortableColumnDef)}
+      <th className="py-2 pr-3 font-medium">
+        <Tooltip text={t('strategies.guardrailsTooltip')}>
+          <span className="underline decoration-dotted underline-offset-2 cursor-help">{t('strategies.guardrails')}</span>
+        </Tooltip>
+      </th>
+      <th className="py-2 pr-3 text-right">
+        {renderSortableCell(SORTABLE_TRAIL)}
+      </th>
       <th className="py-2 pr-3 font-medium text-right">{t('models.columnOn')}</th>
     </tr>
   </thead>
